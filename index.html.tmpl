@@ -1,0 +1,240 @@
+#encoding UTF-8
+##
+<!DOCTYPE html>
+<html lang="$lang">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=320; initial-scale=1.0; maximum-scale=1.0;"/>
+<style>
+  body {
+    background-color: black;
+    color: white;
+    text-align: center;
+    font-family: Arial, sans-serif;
+    line-height:1.15;
+  }
+  .container {
+    max-width: 400px;
+    margin: 0 auto;
+  }
+  p { margin:6px 0; }
+
+  .rwy-box {
+    background-color:#007BFF;
+    color:white;
+    padding:8px 0;
+    font-size:220%;
+    font-weight:bold;
+  }
+</style>
+</head>
+
+<body>
+<div class="container">
+
+## ---------------- WIND ----------------
+#set windSpeedRaw = $current.windSpeed.raw
+#set windDirRaw = $current.windDir.raw
+
+## ✅ round() instead of int()
+#set windSpeedKt = int(round($current.windSpeed.raw * 0.539957, 0)) if $current.windSpeed.raw is not None else 0
+#set gustKt = int(round($current.windGust.raw * 0.539957, 0)) if $current.windGust.raw is not None else 0
+
+#set isCalm = False
+
+#if $windSpeedRaw is None or $windSpeedKt == 0
+  #set isCalm = True
+  #set windDir = 190
+#else
+  #if $windSpeedKt < 3 or $windDirRaw is None
+    #set windDir = 190
+  #else
+    #set windDir = $windDirRaw
+  #end if
+#end if
+
+## ---------------- RUNWAY CALCS ----------------
+#import math
+
+#set windSpeed = $windSpeedKt
+
+#set a01 = ($windDir - 10 + 360) % 360
+#set hw01 = int(round($windSpeed * math.cos(math.radians($a01)),0))
+#set xw01 = int(round($windSpeed * math.sin(math.radians($a01)),0))
+
+#set a19 = ($windDir - 190 + 360) % 360
+#set hw19 = int(round($windSpeed * math.cos(math.radians($a19)),0))
+#set xw19 = int(round($windSpeed * math.sin(math.radians($a19)),0))
+
+#set RWY="19"
+#set HW=$hw19
+#set XW=$xw19
+
+#if $hw01 > $hw19
+  #set RWY="01"
+  #set HW=$hw01
+  #set XW=$xw01
+#end if
+
+## ✅ RUNWAY HEADER (top)
+<div class="rwy-box">RWY $RWY</div>
+
+## ✅ DATE/TIME second line
+<p style="font-size:190%;"><strong>$current.dateTime.format(format_string="%d%b%y %H%M")</strong></p>
+
+## ---------------- WIND DISPLAY ----------------
+#if $isCalm
+  <p style="font-size:200%;">CALM</p>
+#else
+  #if $windSpeedKt < 3 or $windDirRaw is None
+    <p style="font-size:200%;">VRB $windSpeedKt kt</p>
+  #else
+    #set dirDisp = "%03d"%int($windDir)
+    <p style="font-size:200%;">$dirDisp/$windSpeedKt kt</p>
+  #end if
+
+  #if ($gustKt - $windSpeedKt) >= 3
+    <p style="font-size:170%;">GUST $gustKt kt</p>
+  #end if
+#end if
+
+#set hwDisp="%02d"%abs($HW)
+#set xwDisp="%02d"%abs($XW)
+#set xwDir="R" if $XW>0 else "L"
+
+#if abs($XW)>=15
+  #set col="red"
+#elif abs($XW)>=10
+  #set col="orange"
+#else
+  #set col="lime"
+#end if
+
+<p style="font-size:200%;">HW: $hwDisp kt</p>
+
+#if $isCalm
+  <p style="font-size:200%; color:$col;">XW: $xwDisp kt</p>
+#else
+  <p style="font-size:200%; color:$col;">XW: $xwDir $xwDisp kt</p>
+#end if
+
+
+
+## ---------------- PRESSURE (3 HOUR TREND) ----------------
+
+#if $trend(time_delta='3h').barometer is None
+
+  #set sym="✕"
+  #set colp="red"
+
+#else
+
+  #set p = $trend(time_delta='3h').barometer.raw
+
+  #if abs($p) < 0.5
+    #set sym="→"
+    #set colp="white"
+
+  #elif abs($p) < 1.5
+    #set sym="↑" if $p > 0 else "↓"
+    #set colp="lime"
+
+  #elif abs($p) < 3.0
+    #set sym="↑" if $p > 0 else "↓"
+    #set colp="orange"
+
+  #else
+    #set sym="↑" if $p > 0 else "↓"
+    #set colp="red"
+  #end if
+
+#end if
+
+
+ <p style="font-size:200%;">
+ QNH $current.barometer.format(format_string="%04.0f", add_label=False) hPa
+ <span style="color:$colp;">$sym</span>
+</p>
+
+<p style="font-size:200%;">Temp $current.outTemp.format(format_string="%.0f")</p>
+
+
+## ---------------- COMPASS ----------------
+#set cx=130
+#set ro=110
+#set ri=100
+#set lr=$ro+12
+
+#set wd = $windDir if $windDir is not None else 0
+#set spread = 5
+#if $gustKt > $windSpeedKt
+  #set spread = 10
+#end if
+#if ($gustKt - $windSpeedKt) >= 10
+  #set spread = 20
+#end if
+
+<svg width="260" height="260" viewBox="0 0 260 260">
+
+#for $b in range(0,360,10)
+  #set s=$b+0.5
+  #set e=$b+9.5
+  #set m=$b+5
+  #set d=abs(($wd-$m+540)%360-180)
+  #set fc="white" if $d<$spread else "#666"
+
+  #set r1=math.radians($s)
+  #set r2=math.radians($e)
+
+  #set x1o=$cx+ro*math.sin($r1)
+  #set y1o=$cx-ro*math.cos($r1)
+  #set x2o=$cx+ro*math.sin($r2)
+  #set y2o=$cx-ro*math.cos($r2)
+  #set x1i=$cx+ri*math.sin($r1)
+  #set y1i=$cx-ri*math.cos($r1)
+  #set x2i=$cx+ri*math.sin($r2)
+  #set y2i=$cx-ri*math.cos($r2)
+
+  <path d="M $x1o $y1o A $ro $ro 0 0 1 $x2o $y2o
+           L $x2i $y2i
+           A $ri $ri 0 0 0 $x1i $y1i Z"
+        fill="$fc" stroke="black" stroke-width="0.3"/>
+#end for
+
+#for $deg in range(0,360,30)
+  #set r=math.radians($deg)
+  #set x=$cx+$lr*math.sin($r)
+  #set y=$cx-$lr*math.cos($r)
+  #set label="36" if $deg==0 else "%02d"%($deg//10)
+
+  <text x="$x" y="$y" fill="white" font-size="11"
+        text-anchor="middle"
+        alignment-baseline="middle">$label</text>
+#end for
+
+#set hd=10 if $RWY=="01" else 190
+
+<g transform="translate($cx,$cx) rotate($hd)">
+
+#if $RWY=="01"
+  <path d="M -24 -70 L -24 70 M 24 -70 L 24 70 M -24 -70 L 24 -70"
+        stroke="#888" stroke-width="2" fill="none"/>
+  #set ky=-68
+#else
+  <path d="M -24 -70 L -24 70 M 24 -70 L 24 70 M -24 70 L 24 70"
+        stroke="#888" stroke-width="2" fill="none"/>
+  #set ky=40
+#end if
+
+<rect x="-22" y="$ky" width="9" height="28" fill="#888"/>
+<rect x="-10" y="$ky" width="9" height="28" fill="#888"/>
+<rect x="2"   y="$ky" width="9" height="28" fill="#888"/>
+<rect x="14"  y="$ky" width="9" height="28" fill="#888"/>
+
+</g>
+
+</svg>
+
+</div>
+</body>
+</html>
